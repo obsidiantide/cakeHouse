@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="420" viewBox="0 0 640 420" role="img" aria-label="Placeholder image">
+  <defs>
+    <linearGradient id="g" x1="0" x2="1">
+      <stop offset="0%" stop-color="#fff4ea"/>
+      <stop offset="100%" stop-color="#ffffff"/>
+    </linearGradient>
+  </defs>
+  <rect width="640" height="420" fill="url(#g)"/>
+  <g transform="translate(320,210)">
+    <circle cx="0" cy="0" r="80" fill="#ff6b6b" opacity="0.1"/>
+    <text x="0" y="0" text-anchor="middle" font-family="'Segoe UI',system-ui,-apple-system,sans-serif" font-size="28" fill="#6b4f4f">SweetCrumb</text>
+    <text x="0" y="28" text-anchor="middle" font-family="'Segoe UI',system-ui,-apple-system,sans-serif" font-size="14" fill="#8c6f6f">Delicious bakery item</text>
+  </g>
+</svg>

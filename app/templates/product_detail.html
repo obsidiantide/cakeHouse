@@ -1,0 +1,71 @@
+{% extends 'base.html' %}
+{% block content %}
+<nav class="mb-3" aria-label="breadcrumb">
+  <ol class="breadcrumb">
+    <li class="breadcrumb-item"><a href="{{ url_for('main.home') }}">Home</a></li>
+    <li class="breadcrumb-item"><a href="{{ url_for('main.catalog') }}">Shop</a></li>
+    {% if product.category %}
+    <li class="breadcrumb-item"><a href="{{ url_for('main.catalog') }}?category={{ product.category.id }}">{{ product.category.name }}</a></li>
+    {% endif %}
+    <li class="breadcrumb-item active" aria-current="page">{{ product.name }}</li>
+  </ol>
+</nav>
+
+<div class="row g-4 align-items-start">
+  <div class="col-md-6">
+    <img loading="lazy" src="{{ product.image_url or url_for('static', filename='images/placeholder.svg') }}" class="img-fluid rounded shadow-sm" alt="{{ product.name }}">
+  </div>
+  <div class="col-md-6">
+    <h1 class="mb-1">{{ product.name }}</h1>
+    <div class="d-flex align-items-center text-warning mb-2">
+      {% set r = product.average_rating or 0 %}
+      {% for i in range(1,6) %}
+        <i class="bi {% if i <= r %}bi-star-fill{% elif i - r < 1 %}bi-star-half{% else %}bi-star{% endif %}"></i>
+      {% endfor %}
+      <span class="ms-2 small text-muted">{{ product.reviews|length }} reviews</span>
+    </div>
+    <p class="lead product-price mb-3">${{ '%.2f'|format(product.price) }}</p>
+    {% if product.tags %}
+    <div class="mb-3">
+      {% for t in product.tags %}
+        <span class="badge rounded-pill text-bg-light me-1 mb-1">#{{ t.name }}</span>
+      {% endfor %}
+    </div>
+    {% endif %}
+    <p class="mb-3">{{ product.description }}</p>
+    <div class="d-flex align-items-center gap-2 mb-3">
+      <div class="input-group" style="width: 140px;">
+        <button class="btn btn-outline-secondary" type="button" id="qty-dec">−</button>
+        <input type="number" class="form-control text-center" id="qty" value="1" min="1">
+        <button class="btn btn-outline-secondary" type="button" id="qty-inc">+</button>
+      </div>
+      <button class="btn btn-primary" id="btn-add" data-add-to-cart data-product-id="{{ product.id }}">Add to Cart</button>
+    </div>
+    {% if product.stock_quantity is not none %}
+      <div class="small text-muted">Stock: {{ product.stock_quantity }}</div>
+    {% endif %}
+  </div>
+</div>
+
+<script>
+  (function(){
+    const qty = document.getElementById('qty');
+    document.getElementById('qty-inc')?.addEventListener('click', ()=> qty.value = Math.max(1, (parseInt(qty.value||'1')||1)+1));
+    document.getElementById('qty-dec')?.addEventListener('click', ()=> qty.value = Math.max(1, (parseInt(qty.value||'1')||1)-1));
+    const addBtn = document.getElementById('btn-add');
+    if(addBtn){
+      addBtn.addEventListener('click', async (e)=>{
+        e.preventDefault();
+        const pid = addBtn.getAttribute('data-product-id');
+        const n = Math.max(1, parseInt(qty.value||'1')||1);
+        try{
+          await fetch('/api/cart', {method:'POST', headers:{'Content-Type':'application/json'}, credentials:'same-origin', body: JSON.stringify({product_id: pid, quantity: n})});
+          if(window.bootstrap && window.showToast){ window.showToast('Added to cart','success'); }
+          const drawer = document.getElementById('cartDrawer');
+          if(drawer){ window.bootstrap.Offcanvas.getOrCreateInstance(drawer).show(); }
+        }catch(_){/* handled by global */}
+      });
+    }
+  })();
+</script>
+{% endblock %}
