@@ -13,6 +13,23 @@ def _save_cart(cart):
     session['cart'] = cart
     session.modified = True
 
+MAX_ITEM_QUANTITY = 99
+
+
+def _parse_quantity(value, default=None):
+    """Return value as a positive int capped at MAX_ITEM_QUANTITY, or None if invalid."""
+    if value is None:
+        value = default
+    if isinstance(value, bool):
+        return None
+    try:
+        qty = int(value)
+    except (TypeError, ValueError):
+        return None
+    if qty < 1:
+        return None
+    return min(qty, MAX_ITEM_QUANTITY)
+
 @api_bp.get('/products')
 def products_list():
     q = request.args.get('q', '').strip()
@@ -83,26 +100,47 @@ def cart_get():
 @api_bp.post('/cart')
 @login_required
 def cart_add():
-    data = request.get_json(force=True) or {}
-    pid = str(data.get('product_id'))
-    qty = int(data.get('quantity', 1))
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify({'error': 'Expected a JSON object'}), 400
+    try:
+        product_id = int(data.get('product_id'))
+    except (TypeError, ValueError):
+        return jsonify({'error': 'product_id must be an integer'}), 400
+    qty = _parse_quantity(data.get('quantity'), default=1)
+    if qty is None:
+        return jsonify({'error': 'quantity must be a positive integer'}), 400
+    product = db.session.get(Product, product_id)
+    if product is None:
+        return jsonify({'error': 'Product not found'}), 404
+
     cart = _get_cart()
-    cart[pid] = cart.get(pid, 0) + max(qty, 1)
+    pid = str(product_id)
+    new_qty = min(cart.get(pid, 0) + qty, MAX_ITEM_QUANTITY)
+    if product.stock_quantity is not None and new_qty > product.stock_quantity:
+        return jsonify({'error': f'Only {product.stock_quantity} of {product.name} in stock',
+                        'available': product.stock_quantity}), 400
+    cart[pid] = new_qty
     _save_cart(cart)
     return jsonify({'ok': True, 'cart': cart})
 
 @api_bp.put('/cart')
 @login_required
 def cart_update():
-    data = request.get_json(force=True) or {}
-    cart = {}
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify({'error': 'Expected a JSON object of product_id: quantity'}), 400
+    wanted = {}
     for pid, qty in data.items():
         try:
-            qty = int(qty)
-        except Exception:
-            qty = 0
-        if qty > 0:
-            cart[str(pid)] = qty
+            pid = int(pid)
+        except (TypeError, ValueError):
+            continue
+        qty = _parse_quantity(qty)
+        if qty is not None:
+            wanted[pid] = qty
+    known = {p.id for p in Product.query.filter(Product.id.in_(wanted)).all()} if wanted else set()
+    cart = {str(pid): qty for pid, qty in wanted.items() if pid in known}
     _save_cart(cart)
     return jsonify({'ok': True, 'cart': cart})
 
@@ -125,23 +163,40 @@ def orders_list():
 @api_bp.post('/orders')
 @login_required
 def orders_create():
-    data = request.get_json(force=True) or {}
-    address = data.get('address')
-    phone = data.get('phone')
-    notes = data.get('notes')
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        data = {}
+    address = str(data.get('address') or '').strip()
+    phone = str(data.get('phone') or '').strip()
+    notes = str(data.get('notes') or '').strip() or None
+    errors = {}
+    if not address:
+        errors['address'] = 'Delivery address is required'
+    elif len(address) > 255:
+        errors['address'] = 'Address must be at most 255 characters'
+    if not phone:
+        errors['phone'] = 'Phone is required'
+    elif len(phone) > 50:
+        errors['phone'] = 'Phone must be at most 50 characters'
+    if errors:
+        return jsonify({'error': 'Invalid order details', 'fields': errors}), 400
+
     cart = _get_cart()
     if not cart:
         return jsonify({'error': 'Cart is empty'}), 400
     # Stock validation first
     products_to_update = []
     for pid, qty in cart.items():
-        product = Product.query.get(int(pid))
-        if not product:
+        product = db.session.get(Product, int(pid))
+        qty = _parse_quantity(qty)
+        if not product or qty is None:
             continue
-        qty = int(qty)
         if product.stock_quantity is not None and product.stock_quantity < qty:
             return jsonify({'error': f'Insufficient stock for {product.name}', 'available': product.stock_quantity}), 400
         products_to_update.append((product, qty))
+    if not products_to_update:
+        _save_cart({})
+        return jsonify({'error': 'None of the products in your cart are available'}), 400
 
     order = Order(user_id=current_user.id, status='pending', address=address, phone=phone, notes=notes)
     total = Decimal('0.00')
