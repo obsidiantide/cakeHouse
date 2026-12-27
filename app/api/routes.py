@@ -13,6 +13,23 @@ def _save_cart(cart):
     session['cart'] = cart
     session.modified = True
 
+MAX_ITEM_QUANTITY = 99
+
+
+def _parse_quantity(value, default=None):
+    """Return value as a positive int capped at MAX_ITEM_QUANTITY, or None if invalid."""
+    if value is None:
+        value = default
+    if isinstance(value, bool):
+        return None
+    try:
+        qty = int(value)
+    except (TypeError, ValueError):
+        return None
+    if qty < 1:
+        return None
+    return min(qty, MAX_ITEM_QUANTITY)
+
 @api_bp.get('/products')
 def products_list():
     q = request.args.get('q', '').strip()
@@ -83,11 +100,27 @@ def cart_get():
 @api_bp.post('/cart')
 @login_required
 def cart_add():
-    data = request.get_json(force=True) or {}
-    pid = str(data.get('product_id'))
-    qty = int(data.get('quantity', 1))
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify({'error': 'Expected a JSON object'}), 400
+    try:
+        product_id = int(data.get('product_id'))
+    except (TypeError, ValueError):
+        return jsonify({'error': 'product_id must be an integer'}), 400
+    qty = _parse_quantity(data.get('quantity'), default=1)
+    if qty is None:
+        return jsonify({'error': 'quantity must be a positive integer'}), 400
+    product = db.session.get(Product, product_id)
+    if product is None:
+        return jsonify({'error': 'Product not found'}), 404
+
     cart = _get_cart()
-    cart[pid] = cart.get(pid, 0) + max(qty, 1)
+    pid = str(product_id)
+    new_qty = min(cart.get(pid, 0) + qty, MAX_ITEM_QUANTITY)
+    if product.stock_quantity is not None and new_qty > product.stock_quantity:
+        return jsonify({'error': f'Only {product.stock_quantity} of {product.name} in stock',
+                        'available': product.stock_quantity}), 400
+    cart[pid] = new_qty
     _save_cart(cart)
     return jsonify({'ok': True, 'cart': cart})
 
