@@ -163,23 +163,40 @@ def orders_list():
 @api_bp.post('/orders')
 @login_required
 def orders_create():
-    data = request.get_json(force=True) or {}
-    address = data.get('address')
-    phone = data.get('phone')
-    notes = data.get('notes')
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        data = {}
+    address = str(data.get('address') or '').strip()
+    phone = str(data.get('phone') or '').strip()
+    notes = str(data.get('notes') or '').strip() or None
+    errors = {}
+    if not address:
+        errors['address'] = 'Delivery address is required'
+    elif len(address) > 255:
+        errors['address'] = 'Address must be at most 255 characters'
+    if not phone:
+        errors['phone'] = 'Phone is required'
+    elif len(phone) > 50:
+        errors['phone'] = 'Phone must be at most 50 characters'
+    if errors:
+        return jsonify({'error': 'Invalid order details', 'fields': errors}), 400
+
     cart = _get_cart()
     if not cart:
         return jsonify({'error': 'Cart is empty'}), 400
     # Stock validation first
     products_to_update = []
     for pid, qty in cart.items():
-        product = Product.query.get(int(pid))
-        if not product:
+        product = db.session.get(Product, int(pid))
+        qty = _parse_quantity(qty)
+        if not product or qty is None:
             continue
-        qty = int(qty)
         if product.stock_quantity is not None and product.stock_quantity < qty:
             return jsonify({'error': f'Insufficient stock for {product.name}', 'available': product.stock_quantity}), 400
         products_to_update.append((product, qty))
+    if not products_to_update:
+        _save_cart({})
+        return jsonify({'error': 'None of the products in your cart are available'}), 400
 
     order = Order(user_id=current_user.id, status='pending', address=address, phone=phone, notes=notes)
     total = Decimal('0.00')
