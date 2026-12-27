@@ -41,3 +41,18 @@ flask create-admin
 
 ## Admin Panel
 - Visit `/admin` after logging in as a user with `is_admin=True`.
+
+## API validation
+- `POST /api/cart` expects `{"product_id": <int>, "quantity": <int>}`. Unknown products return `404`;
+  a non-integer or non-positive quantity, or more than is in stock, returns `400`. A single cart line is capped at 99.
+- `PUT /api/cart` replaces the cart with a `{product_id: quantity}` object. Unknown products and invalid
+  quantities are dropped silently.
+- `POST /api/orders` requires non-empty `address` (max 255 chars) and `phone` (max 50 chars).
+  On a validation error the response is `400` with a `fields` object describing each problem.
+
+## Running tests
+```
+pip install pytest
+python -m pytest
+```
+Tests use an in-memory SQLite database, so `sweetcrumb.db` is never touched.
