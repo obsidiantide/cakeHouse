@@ -127,15 +127,20 @@ def cart_add():
 @api_bp.put('/cart')
 @login_required
 def cart_update():
-    data = request.get_json(force=True) or {}
-    cart = {}
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify({'error': 'Expected a JSON object of product_id: quantity'}), 400
+    wanted = {}
     for pid, qty in data.items():
         try:
-            qty = int(qty)
-        except Exception:
-            qty = 0
-        if qty > 0:
-            cart[str(pid)] = qty
+            pid = int(pid)
+        except (TypeError, ValueError):
+            continue
+        qty = _parse_quantity(qty)
+        if qty is not None:
+            wanted[pid] = qty
+    known = {p.id for p in Product.query.filter(Product.id.in_(wanted)).all()} if wanted else set()
+    cart = {str(pid): qty for pid, qty in wanted.items() if pid in known}
     _save_cart(cart)
     return jsonify({'ok': True, 'cart': cart})
 
